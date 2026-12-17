@@ -38,6 +38,7 @@ async function run(store, mode, fn) {
 /* ---------- キャッシュ ---------- */
 export const cachePut = (key, value) => run('cache', 'readwrite', (s) => s.put({ key, value, at: Date.now() }));
 export const cacheGet = (key) => run('cache', 'readonly', (s) => s.get(key)).then((r) => (r ? r.value : null));
+export const cacheGetEntry = (key) => run('cache', 'readonly', (s) => s.get(key)).then((r) => r || null);
 
 /* ---------- 未送信キュー ---------- */
 export async function enqueue(profileId, item) {

@@ -33,7 +33,7 @@ export async function paintMemo(body) {
     grid);
 
   try {
-    const { items } = await call('memo.list', {}, { user_id: S.currentUserId() });
+    await S.swr('memo.list', {}, ({ items }) => {
     let list = sortMemos(items).filter((m) => (!st.kind || m.kind === st.kind) && (st.showDone || !isOn(m.done)));
     if (!list.length) {
       fill(grid, h('div', { class: 'card' }, h('p', {}, items.length ? '条件に合うメモはありません。' : 'まだメモがありません。'),
@@ -42,6 +42,7 @@ export async function paintMemo(body) {
     }
     const users = S.getBoot()?.users || [];
     fill(grid, list.map((m) => memoCard(m, users, reload)));
+    });
   } catch (e) {
     fill(grid, h('p', { class: 'msg' }, errText(e)));
   }

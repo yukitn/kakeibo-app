@@ -30,7 +30,7 @@ export async function paintGoals(body) {
     h('button', { type: 'button', class: 'btn small primary', onclick: () => openGoalEditor(null, reload) }, '＋ 目標を追加')), content);
 
   try {
-    const { goals, logs } = await call('goal.list', {}, { user_id: S.currentUserId() });
+    await S.swr('goal.list', {}, ({ goals, logs }) => {
     const sorted = [...goals].sort((a, b) => {
       const da = Number(a.current_amount) >= Number(a.target_amount), db = Number(b.current_amount) >= Number(b.target_amount);
       if (da !== db) return da ? 1 : -1;                                   // 未達成を先に
@@ -42,6 +42,7 @@ export async function paintGoals(body) {
       return;
     }
     fill(content, h('div', { class: 'goal-grid' }, sorted.map((g) => goalCard(g, logs, reload))));
+    });
   } catch (e) {
     fill(content, h('p', { class: 'msg' }, errText(e)));
   }

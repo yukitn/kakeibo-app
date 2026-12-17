@@ -34,13 +34,19 @@ async function post(url, token, action, payload, client) {
   return body.data;
 }
 
+// 読み取り系 action。これ以外（書き込み）が成功したら lastWriteAt を更新し、それより古い端末内キャッシュは先出ししない
+const READ_ACTIONS = /^(bootstrap|dashboard|auth\.check|data\.export|image\.get|tx\.list|tx\.stats|[a-z]+\.list)$/;
+export let lastWriteAt = 0;
+
 /** 登録済みプロファイルで呼び出す（トークンはメモリから） */
 export async function call(action, payload, client) {
   const p = activeProfile();
   const token = getToken();
   if (!p || !token) throw new ApiError('LOCKED', 'ロックされています');
   try {
-    return await post(p.url, token, action, payload, client);
+    const r = await post(p.url, token, action, payload, client);
+    if (!READ_ACTIONS.test(action)) lastWriteAt = Date.now();
+    return r;
   } catch (e) {
     // GAS 側の合言葉が変更された等 → 再入力のためロック
     if (e.code === 'UNAUTHORIZED') lock();

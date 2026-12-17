@@ -168,6 +168,7 @@ async function runSync() {
 
 async function onEnter() {
   runSync();
+  setTimeout(() => { if (auth.isUnlocked()) S.prefetchLists(); }, 1500);   // 各タブの初回表示を速くする先読み
   // ホーム画面のショートカット（?new=1）から開いたときは、そのまま入力画面を開く
   const params = new URLSearchParams(location.search);
   if (params.get('new') === '1') {

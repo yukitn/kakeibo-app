@@ -50,10 +50,13 @@ export async function paintStats(body) {
 
   try {
     const client = { user_id: S.currentUserId() };
-    const [trend, detail] = await Promise.all([
-      call('tx.stats', { from: trendFrom, to: cur.to }, client),
-      nTrend === st.months ? null : call('tx.stats', { from: rangeFrom, to: cur.to }, client)
-    ]);
+    await S.swrFn(`stats:${trendFrom}:${rangeFrom}:${cur.to}`, async () => {
+      const [trend, detail] = await Promise.all([
+        call('tx.stats', { from: trendFrom, to: cur.to }, client),
+        nTrend === st.months ? null : call('tx.stats', { from: rangeFrom, to: cur.to }, client)
+      ]);
+      return { trend, detail };
+    }, ({ trend, detail }) => {
     const d = detail || trend;
 
     // --- 月別収支推移 ---
@@ -118,6 +121,7 @@ export async function paintStats(body) {
     })();
 
     fill(content, trendCard, h('div', { class: 'grid2' }, catCard, incCard), tagCard, userCard || '');
+    });
   } catch (e) {
     fill(content, h('p', { class: 'msg' }, errText(e)));
   }

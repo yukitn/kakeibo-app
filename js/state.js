@@ -1,8 +1,8 @@
 // アプリ共有状態（bootstrap マスタ）。ロック時に破棄する。
 // 通信できないときは、端末内にキャッシュした直近のマスタで入力・閲覧を続けられる（オフライン）。
 import { load, activeProfile } from './store.js';
-import { call } from './api.js';
-import { cachePut, cacheGet } from './queue.js';
+import { call, lastWriteAt } from './api.js';
+import { cachePut, cacheGet, cacheGetEntry } from './queue.js';
 
 let boot = null;
 let offline = false;
@@ -46,6 +46,37 @@ export async function ensureBoot(force = false) {
     }
   }
   return fetchBoot(key);
+}
+
+/**
+ * 前回取得した内容が端末にあれば先に render して、取得できしだい最新で差し替える（stale-while-revalidate）。
+ * 自分が書き込んだ後(lastWriteAt より古い)のキャッシュは先出ししない（古い値のチラつき防止）。
+ * キャッシュが無く通信も失敗したときだけ例外を投げる。
+ */
+export async function swrFn(keyParts, fetcher, render) {
+  const p = activeProfile();
+  const key = p ? 'swr:' + p.id + ':' + keyParts : null;
+  let shown = false;
+  if (key) {
+    const ent = await cacheGetEntry(key).catch(() => null);
+    if (ent && ent.at >= lastWriteAt) { render(ent.value, true); shown = true; }
+  }
+  try {
+    const fresh = await fetcher();
+    if (key) cachePut(key, fresh).catch(() => {});
+    render(fresh, false);
+  } catch (e) {
+    if (!shown) throw e;
+    if (e && e.code === 'NETWORK') offline = true;
+  }
+}
+
+export const swr = (action, payload, render) =>
+  swrFn(action + ':' + JSON.stringify(payload), () => call(action, payload, { user_id: currentUserId() }), render);
+
+/** ロック解除直後に、引数なしで取れる一覧を裏で取り寄せて端末に置いておく（初回のタブ表示を速くする） */
+export function prefetchLists() {
+  ['asset.list', 'goal.list', 'memo.list', 'budget.list'].forEach((a) => { swr(a, {}, () => {}).catch(() => {}); });
 }
 
 export function currentUserId() {

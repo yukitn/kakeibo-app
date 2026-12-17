@@ -21,7 +21,7 @@ export async function paintAssets(body) {
   fill(body, h('h2', {}, '資産'), content);
 
   try {
-    const { accounts: all, snapshots } = await call('asset.list', {}, { user_id: S.currentUserId() });
+    await S.swr('asset.list', {}, ({ accounts: all, snapshots }) => {
     const accounts = all.filter(isActive).sort((a, b) => (Number(a.sort) || 0) - (Number(b.sort) || 0));
     const ids = accounts.map((a) => a.id);
     const latest = latestBalances(snapshots.filter((s) => ids.includes(s.asset_account_id)));
@@ -71,6 +71,7 @@ export async function paintAssets(body) {
 
     fill(content, totalCard, trendCard, compCard, listCard,
       h('p', { class: 'note' }, '資産は日々の収支とは連動しません。残高を確認したときに入力すると、推移が残ります。'));
+    });
   } catch (e) {
     fill(content, h('p', { class: 'msg' }, errText(e)));
   }

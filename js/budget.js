@@ -41,10 +41,13 @@ export async function paintBudget(body) {
 
   try {
     const client = { user_id: S.currentUserId() };
-    const [bl, stats] = await Promise.all([
-      call('budget.list', {}, client),
-      call('tx.stats', { from: period.from, to: period.to }, client)
-    ]);
+    await S.swrFn(`budget:${st.key}`, async () => {
+      const [bl, stats] = await Promise.all([
+        call('budget.list', {}, client),
+        call('tx.stats', { from: period.from, to: period.to }, client)
+      ]);
+      return { bl, stats };
+    }, ({ bl, stats }) => {
     const budgets = bl.items;
     const { top: spentTop, sub: spentSub } = spentMaps(stats.by_category);
     const tops = S.topCategories('expense');
@@ -66,6 +69,7 @@ export async function paintBudget(body) {
         bar(totalUsed, totalBudget), h('p', { class: 'muted small-text' }, remainText(totalUsed, totalBudget))),
       h('div', { class: 'card' }, tops.map((c) => categoryBlock(c, budgets, spentTop, spentSub, reload))),
       h('p', { class: 'note' }, 'カテゴリ名をタップして予算を設定できます。サブカテゴリの予算は別枠で、超過しても警告は大カテゴリの合計のみ表示します。'));
+    });
   } catch (e) {
     fill(list, h('p', { class: 'msg' }, errText(e)));
   }

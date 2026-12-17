@@ -226,19 +226,21 @@ export async function paintHistory(body) {
     const q = { from: period.from, to: period.to, limit: 1000 };
     if (hist.type) q.type = hist.type;
     if (hist.keyword) q.keyword = hist.keyword;
-    let { items } = await call('tx.list', q, { user_id: S.currentUserId() });
-    // カテゴリ・タグは端末側で絞り込み（取引の category_id は大カテゴリ、サブは subcategory_id に入る）
-    if (hist.category) items = items.filter((t) => t.category_id === hist.category);
-    if (hist.tag) items = items.filter((t) => String(t.tags).split(';').includes(hist.tag));
+    await S.swr('tx.list', q, (res) => {
+      let items = res.items;
+      // カテゴリ・タグは端末側で絞り込み（取引の category_id は大カテゴリ、サブは subcategory_id に入る）
+      if (hist.category) items = items.filter((t) => t.category_id === hist.category);
+      if (hist.tag) items = items.filter((t) => String(t.tags).split(';').includes(hist.tag));
 
-    summary.textContent = `${items.length}件　収入 ${yen(sum(items, 'income'))} ／ 支出 ${yen(sum(items, 'expense'))}`;
-    if (!items.length) { fill(list, h('p', { class: 'muted' }, '該当する記録はありません')); return; }
-    const groups = new Map();
-    items.forEach((t) => groups.set(t.date, [...(groups.get(t.date) || []), t]));
-    fill(list, ...[...groups].map(([date, arr]) =>
-      h('section', { class: 'card' },
-        h('h3', { class: 'day' }, dateLabel(date)),
-        h('div', { class: 'tx-list' }, arr.map((t) => txRow(t, (x) => openDetail(x, reload)))))));
+      summary.textContent = `${items.length}件　収入 ${yen(sum(items, 'income'))} ／ 支出 ${yen(sum(items, 'expense'))}`;
+      if (!items.length) { fill(list, h('p', { class: 'muted' }, '該当する記録はありません')); return; }
+      const groups = new Map();
+      items.forEach((t) => groups.set(t.date, [...(groups.get(t.date) || []), t]));
+      fill(list, ...[...groups].map(([date, arr]) =>
+        h('section', { class: 'card' },
+          h('h3', { class: 'day' }, dateLabel(date)),
+          h('div', { class: 'tx-list' }, arr.map((t) => txRow(t, (x) => openDetail(x, reload)))))));
+    });
   } catch (e) {
     fill(list, h('p', { class: 'msg' }, errText(e)));
   }
