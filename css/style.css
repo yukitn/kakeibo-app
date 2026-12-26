@@ -355,3 +355,11 @@ textarea:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
 .cat-actions { display: flex; gap: 4px; flex-shrink: 0; }
 .cat-actions .btn { min-width: 44px; }
 .plan-list { margin: 8px 0 0; padding-left: 20px; max-height: 220px; overflow: auto; font-size: .9rem; }
+
+/* ================= 資産: 純資産・総資産と目標、投資 ================= */
+.wealth-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 520px) { .wealth-grid { grid-template-columns: 1fr; } }
+.wealth .big-amt { margin: 2px 0; }
+.acc-tx { align-items: flex-start; }
+.tx-goal { display: block; margin-top: 4px; }
+.acc-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
