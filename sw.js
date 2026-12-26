@@ -2,11 +2,11 @@
 // - 新バージョンは install 時に全ファイルを「ネットワークから取り直して(reload)」一式まとめて保存し、揃ってから切り替える
 //   （ファイルの新旧が混ざらない）。更新を配るときは、必ず CACHE 名を変えること。
 // - GAS への通信（別オリジンの POST）には一切介入しない＝データ/合言葉をキャッシュしない。
-const CACHE = 'kakeibo-shell-v12';
+const CACHE = 'kakeibo-shell-v14';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/style.css',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
-  'js/app.js', 'js/api.js', 'js/asset-calc.js', 'js/assets.js', 'js/auth.js', 'js/budget-calc.js', 'js/budget.js',
+  'js/app.js', 'js/api.js', 'js/asset-calc.js', 'js/assets.js', 'js/auth.js', 'js/budget-calc.js', 'js/budget.js', 'js/categories.js', 'js/category-calc.js',
   'js/charts.js', 'js/csv.js', 'js/entry.js', 'js/goals.js', 'js/history.js', 'js/image.js', 'js/keypad.js',
   'js/memo.js', 'js/period.js', 'js/queue.js', 'js/state.js', 'js/stats.js', 'js/store.js', 'js/ui.js'
 ];
