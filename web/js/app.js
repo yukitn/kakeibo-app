@@ -15,6 +15,12 @@ import { transactionsCsv, assetsCsv, download } from './csv.js';
 import { today } from './period.js';
 import { openCategoryManager } from './categories.js';
 
+/** 読み込んだ画面(index.html)の版。style.css?v=N の N（sw.js の CACHE と同じ番号で更新している） */
+const appVersion = () => {
+  const m = (document.querySelector('link[rel="stylesheet"]')?.getAttribute('href') || '').match(/[?&]v=(\d+)/);
+  return m ? `v${m[1]}` : '不明';
+};
+
 const root = document.getElementById('app');
 const render = (...nodes) => fill(root, ...nodes);
 
@@ -272,6 +278,9 @@ function paintSettings(body) {
         h('button', { class: 'btn small', type: 'button', onclick: () => exportData('json') }, '全データ(JSON)')),
       exportStatus,
       h('p', { class: 'muted small-text' }, '週1回の自動バックアップ（スプレッドシートのコピー）は、導入ガイドの手順で設定できます。')),
+    h('div', { class: 'card' }, h('h3', {}, 'アプリのバージョン'),
+      h('p', {}, appVersion()),
+      h('p', { class: 'muted small-text' }, '更新したのに反映されないときは、アプリを一度完全に終了してから開き直してください（2回繰り返すと確実です）。')),
     h('div', { class: 'card' }, h('h3', {}, 'データについて'),
       h('p', { class: 'muted' }, 'データはあなたのGoogleスプレッドシートに保存されます。この端末には接続先URLと合言葉の検証用ハッシュのみ保存し、合言葉そのものは保存しません。'))
   );
