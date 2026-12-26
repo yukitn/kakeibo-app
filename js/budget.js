@@ -3,11 +3,12 @@ import { call } from './api.js';
 import { getPeriod, shiftPeriod, periodOfKey, today } from './period.js';
 import { h, field, chip, errText, openSheet, toast, yen, fill } from './ui.js';
 import { createKeypad, evaluate } from './keypad.js';
-import { resolveBudget, level, ratioPct, spentMaps, alerts, parseBudgetText, matchBudgetRows } from './budget-calc.js';
+import { resolveBudget, level, ratioPct, spentMaps, alerts, parseBudgetText, matchBudgetRows, annualCategoryIds, annualBudget, monthlyTops } from './budget-calc.js';
 import * as S from './state.js';
 
 const st = { key: null };
 const SRC_LABEL = { month: 'この月だけ', year: 'この年', default: '' };
+const yearOf = (key) => String(key).slice(0, 4);
 
 export function bar(used, budget, { sub = false } = {}) {
   let lv = level(used, budget);
@@ -43,15 +44,20 @@ export async function paintBudget(body) {
   try {
     const client = { user_id: S.currentUserId() };
     await S.swrFn(`budget:${st.key}`, async () => {
-      const [bl, stats] = await Promise.all([
+      const y = yearOf(st.key);
+      const [bl, stats, yStats] = await Promise.all([
         call('budget.list', {}, client),
-        call('tx.stats', { from: period.from, to: period.to }, client)
+        call('tx.stats', { from: period.from, to: period.to }, client),
+        call('tx.stats', { from: `${y}-01-01`, to: `${y}-12-31` }, client)   // 年間枠の「今年の使用額」用
       ]);
-      return { bl, stats };
-    }, ({ bl, stats }) => {
+      return { bl, stats, yStats };
+    }, ({ bl, stats, yStats }) => {
     const budgets = bl.items;
     const { top: spentTop, sub: spentSub } = spentMaps(stats.by_category);
-    const tops = S.topCategories('expense');
+    const allTops = S.topCategories('expense');
+    const tops = monthlyTops(allTops, budgets);                          // 月次: 年間枠のカテゴリは除く
+    const annualTops = allTops.filter((c) => annualCategoryIds(budgets).has(c.id));
+    const yearSpent = spentMaps(yStats.by_category).top;
 
     // 合計（大カテゴリ予算の合計 vs 予算を持つカテゴリの使用額）
     let totalBudget = 0, totalUsed = 0;
@@ -68,12 +74,34 @@ export async function paintBudget(body) {
       totalBudget > 0 && h('div', { class: 'card' },
         h('div', { class: 'row tight' }, h('strong', {}, '予算の合計'), h('span', { class: 'muted' }, `${yen(totalUsed)} / ${yen(totalBudget)}`)),
         bar(totalUsed, totalBudget), h('p', { class: 'muted small-text' }, remainText(totalUsed, totalBudget))),
-      h('div', { class: 'card' }, tops.map((c) => categoryBlock(c, budgets, spentTop, spentSub, reload))),
-      h('p', { class: 'note' }, 'カテゴリ名をタップして予算を設定できます。サブカテゴリの予算は別枠で、超過しても警告は大カテゴリの合計のみ表示します。'));
+      h('div', { class: 'card' }, h('strong', {}, '毎月の予算'), tops.map((c) => categoryBlock(c, budgets, spentTop, spentSub, reload))),
+      annualTops.length > 0 && annualCard(annualTops, budgets, yearSpent, reload),
+      h('p', { class: 'note' }, 'カテゴリ名をタップして予算を設定できます。サブカテゴリの予算は別枠で、超過しても警告は大カテゴリの合計のみ表示します。臨時支出のカテゴリは、設定の範囲で「年間枠」を選ぶと「年間枠」欄で年の合計として管理できます。'));
     });
   } catch (e) {
     fill(list, h('p', { class: 'msg' }, errText(e)));
   }
+}
+
+/** 年間枠カード: 臨時支出などを「今年の合計」で管理（月次の予算・警告には含めない） */
+function annualCard(cats, budgets, yearSpent, reload) {
+  const year = yearOf(st.key);
+  let tb = 0, tu = 0;
+  const rows = cats.map((c) => {
+    const b = annualBudget(budgets, c.id, year);
+    const used = yearSpent.get(c.id) || 0;
+    if (b) { tb += b.amount; tu += used; }
+    return h('button', { type: 'button', class: 'bud-head', onclick: () => openBudgetEditor(c, budgets, reload, null, 'annual') },
+      h('div', { class: 'row tight' },
+        h('span', { class: 'bud-name' }, `${c.icon || ''} ${c.name}`),
+        h('span', { class: 'bud-amt' }, b ? `${yen(used)} / ${yen(b.amount)}` : `${yen(used)}　年間枠 未設定`)),
+      b ? [bar(used, b.amount), h('span', { class: 'muted small-text ' + (level(used, b.amount) === 'over' ? 'expense' : '') }, remainText(used, b.amount))] : null);
+  });
+  return h('div', { class: 'card', id: 'annual-card' },
+    h('div', { class: 'row tight' }, h('strong', {}, `${year}年の年間枠（臨時支出）`), tb > 0 && h('span', { class: 'muted' }, `${yen(tu)} / ${yen(tb)}`)),
+    tb > 0 && bar(tu, tb),
+    h('p', { class: 'muted small-text' }, '1月からの合計で管理します。月ごとの予算や警告には含まれません。'),
+    rows);
 }
 
 function categoryBlock(cat, budgets, spentTop, spentSub, reload) {
@@ -98,16 +126,18 @@ function categoryBlock(cat, budgets, spentTop, spentSub, reload) {
 }
 
 /** 予算エディタ: 設定範囲（毎月/この月だけ/この年）を選び、テンキーで金額入力 */
-function openBudgetEditor(cat, budgets, reload, parent = null) {
+function openBudgetEditor(cat, budgets, reload, parent = null, initial = null) {
   const year = st.key.slice(0, 4);
   const [, mm] = st.key.split('-');
   const eff = resolveBudget(budgets, cat.id, st.key);
   const scopes = [
     { type: 'default', key: '', label: '毎月（基本）' },
     { type: 'month', key: st.key, label: `${year}年${Number(mm)}月だけ` },
-    { type: 'year', key: year, label: `${year}年は毎月` }
+    { type: 'year', key: year, label: `${year}年は毎月` },
+    { type: 'annual', key: year, label: '年間枠' }
   ];
-  let scope = scopes.find((s) => eff && s.type === eff.source) || scopes[0];
+  const isAnnualCat = annualCategoryIds(budgets).has(cat.id);
+  let scope = scopes.find((s) => (initial || (isAnnualCat ? 'annual' : eff && eff.source)) === s.type) || scopes[0];
   const existing = () => budgets.find((b) => b.category_id === cat.id && b.period_type === scope.type && String(b.period_key) === scope.key);
 
   const amountEl = h('div', { class: 'amount' });
@@ -115,6 +145,7 @@ function openBudgetEditor(cat, budgets, reload, parent = null) {
   const msg = h('p', { class: 'msg', role: 'alert' });
   const seg = h('div', { class: 'seg', role: 'group', 'aria-label': '設定する範囲' });
   const note = h('p', { class: 'muted small-text' });
+  const unit = h('p', { class: 'muted small-text' });
   const delBtn = h('button', { type: 'button', class: 'btn small danger', onclick: () => doDelete() }, 'この設定を削除');
   const saveBtn = h('button', { type: 'button', class: 'btn primary save', onclick: () => doSave() }, '保存する');
   const kp = createKeypad('', (e) => { expr = e; paintAmount(); });
@@ -132,7 +163,9 @@ function openBudgetEditor(cat, budgets, reload, parent = null) {
     }, s.label)));
     const e = existing();
     delBtn.hidden = !e;
-    note.textContent = scope.type === 'default' ? '特別な設定がない月に使われます。'
+    unit.textContent = scope.type === 'annual' ? `金額は「${year}年の合計」です。` : '金額は「1か月あたり」です。';
+    note.textContent = scope.type === 'annual' ? '大型家電などの臨時支出用。1月からの合計で管理し、月の予算・警告・ホームの月合計には含まれません（このカテゴリは月の予算から外れます）。'
+      : scope.type === 'default' ? '特別な設定がない月に使われます。'
       : scope.type === 'month' ? 'この月だけ基本の予算を上書きします（月の予算が最優先）。'
         : `${year}年の毎月に適用します（基本より優先、月の設定より後）。`;
   };
@@ -160,7 +193,7 @@ function openBudgetEditor(cat, budgets, reload, parent = null) {
     h('div', { class: 'sheet-head' },
       h('h2', {}, `${parent ? parent.name + ' ＞ ' : ''}${cat.name} の予算`),
       h('button', { type: 'button', class: 'btn ghost small', onclick: () => close(), 'aria-label': '閉じる' }, '✕')),
-    h('p', { class: 'muted small-text' }, '金額は「1か月あたり」です。'),
+    unit,
     seg, note, exprEl, amountEl, kp.el, msg,
     h('div', { class: 'row' }, delBtn, saveBtn)), { label: '予算の設定' });
 
@@ -172,12 +205,14 @@ function openBudgetEditor(cat, budgets, reload, parent = null) {
 /** 予算の一括登録: 「カテゴリ名 金額」の一覧を貼り付け → 確認 → 反映（適用先: 基本 / 今年 / 来年。年額・月額どちらでも） */
 function openBulkBudget(reload) {
   const y = Number(today().slice(0, 4));
-  const scopes = [['default', '', '基本（毎月・すべての月）'], ['year', String(y), `${y}年`], ['year', String(y + 1), `${y + 1}年`]];
+  const scopes = [['default', '', '基本（毎月・すべての月）'], ['year', String(y), `${y}年（毎月）`], ['year', String(y + 1), `${y + 1}年（毎月）`],
+    ['annual', String(y), `${y}年の年間枠（年の合計）`], ['annual', String(y + 1), `${y + 1}年の年間枠（年の合計）`]];
   let scopeIdx = 2, annual = true;
-  const scopeSel = h('select', { 'aria-label': '適用先', onchange: (e) => { scopeIdx = Number(e.target.value); } },
+  const scopeSel = h('select', { 'aria-label': '適用先', onchange: (e) => { scopeIdx = Number(e.target.value); paintMode(); } },
     scopes.map((sc, i) => h('option', { value: i, selected: i === scopeIdx }, sc[2])));
   const modeBox = h('div', { class: 'chips' });
-  const paintMode = () => fill(modeBox, chip('年額で入力', { selected: annual, onclick: () => { annual = true; paintMode(); } }), chip('月額で入力', { selected: !annual, onclick: () => { annual = false; paintMode(); } }));
+  const isAnnualScope = () => scopes[scopeIdx][0] === 'annual';
+  const paintMode = () => isAnnualScope() ? fill(modeBox, h('p', { class: 'muted small-text' }, '年間枠は、書いた金額がそのまま「年の合計」になります。')) : fill(modeBox, chip('年額で入力', { selected: annual, onclick: () => { annual = true; paintMode(); } }), chip('月額で入力', { selected: !annual, onclick: () => { annual = false; paintMode(); } }));
   const ta = h('textarea', { rows: 12, placeholder: '食費 540000\n光熱費 216000\n光熱費/電気代 66000\n夫お小遣い 195000', 'aria-label': '予算の一覧' });
   const out = h('div', {});
   let ready = [];
@@ -185,16 +220,16 @@ function openBulkBudget(reload) {
     h('div', { class: 'sheet-head' }, h('h2', {}, '予算をまとめて登録'),
       h('button', { type: 'button', class: 'btn ghost small', onclick: () => close(), 'aria-label': '閉じる' }, '✕')),
     h('p', { class: 'muted small-text' }, '1行に「カテゴリ名 金額」。表計算からそのまま貼り付けられます。サブカテゴリは「光熱費/電気代」の形です。「#」以降はコメントです。同じ適用先の予算は上書きされます。'),
-    field('適用先', scopeSel, '「2027年」を選ぶと、2027年の毎月の予算になります（基本の予算より優先）'), modeBox, ta,
+    field('適用先', scopeSel, '「2027年（毎月）」は2027年の毎月の予算、「年間枠」は特別経費・予備費など臨時支出の年の合計です'), modeBox, ta,
     h('button', { type: 'button', class: 'btn', onclick: () => {
-      const rows = matchBudgetRows(parseBudgetText(ta.value), S.getBoot()?.categories || [], { annual });
+      const rows = matchBudgetRows(parseBudgetText(ta.value), S.getBoot()?.categories || [], { annual: annual && !isAnnualScope() });
       if (!rows.length) { fill(out, h('p', { class: 'msg' }, '読み取れる行がありません')); return; }
       ready = rows.filter((r) => r.status === 'ok');
       const NG = { unknown: '該当するカテゴリがありません', error: '金額が読み取れません', zero: '0円のため登録しません' };
       fill(out, h('div', { class: 'card' },
         h('strong', {}, `登録できる行 ${ready.length}件`, rows.length > ready.length && `／ 登録しない行 ${rows.length - ready.length}件`),
         h('ul', { class: 'plan-list' }, rows.map((r) => h('li', { class: r.status === 'ok' ? '' : 'expense' },
-          r.status === 'ok' ? `${r.label}：月 ${yen(r.monthly)}（年 ${yen(r.monthly * 12)}）` : `${r.label || r.line}：${NG[r.status]}`)))),
+          r.status === 'ok' ? (isAnnualScope() ? `${r.label}：年間枠 ${yen(r.monthly)}` : `${r.label}：月 ${yen(r.monthly)}（年 ${yen(r.monthly * 12)}）`) : `${r.label || r.line}：${NG[r.status]}`)))),
       ready.length > 0 && h('button', { type: 'button', class: 'btn primary', onclick: (e) => apply(e.target) }, `この内容で ${ready.length} 件を登録する`));
     } }, '内容を確認'),
     out), { label: '予算の一括登録' });

@@ -100,3 +100,22 @@ export function matchBudgetRows(rows, categories, { annual = false } = {}) {
     return { ...r, label, cat, status: 'ok', monthly };
   });
 }
+
+/* ---------- 年間枠（臨時支出用。金額は「その年の合計」。月次の予算・警告には含めない） ---------- */
+
+/** 年間枠が1つでも設定されているカテゴリID（どの年でも可）。これらは月次の予算計算から外す */
+export function annualCategoryIds(budgets) {
+  return new Set(budgets.filter((b) => b.period_type === 'annual').map((b) => b.category_id));
+}
+
+/** 指定年の年間枠。無ければ null */
+export function annualBudget(budgets, categoryId, year) {
+  const hit = budgets.find((b) => b.category_id === categoryId && b.period_type === 'annual' && String(b.period_key) === String(year));
+  return hit ? { id: hit.id, amount: Number(hit.amount) } : null;
+}
+
+/** 月次の予算で扱う大カテゴリ（年間枠のものを除く） */
+export function monthlyTops(tops, budgets) {
+  const a = annualCategoryIds(budgets);
+  return tops.filter((c) => !a.has(c.id));
+}

@@ -3,7 +3,7 @@ import { call } from './api.js';
 import { getPeriod, shiftPeriod, periodOfKey, today } from './period.js';
 import { h, chip, errText, openSheet, toast, yen, dateLabel, fill } from './ui.js';
 import { openEntry } from './entry.js';
-import { alerts, resolveBudget, level, spentMaps } from './budget-calc.js';
+import { alerts, resolveBudget, level, spentMaps, monthlyTops } from './budget-calc.js';
 import { bar, remainText } from './budget.js';
 import { ring } from './charts.js';
 import { pending, removeItem, syncOutbox, cacheGet, cachePut } from './queue.js';
@@ -138,13 +138,14 @@ function renderHome(body, d, period, pendCard, note) {
   const max = topRows[0]?.amt || 1;
 
   // 予算の進捗: 予算のある大カテゴリを、使用率の高い順に
-  const rows = tops.map((c) => ({ c, b: resolveBudget(d.budgets, c.id, period.key), used: spentTop.get(c.id) || 0 }))
+  const mTops = monthlyTops(tops, d.budgets);
+  const rows = mTops.map((c) => ({ c, b: resolveBudget(d.budgets, c.id, period.key), used: spentTop.get(c.id) || 0 }))
     .filter((r) => r.b).sort((x, y) => y.used / y.b.amount - x.used / x.b.amount);
   const totalBudget = rows.reduce((a, r) => a + r.b.amount, 0);
   const totalUsed = rows.reduce((a, r) => a + r.used, 0);
   const pct = goalPctSafe(totalUsed, totalBudget);
   const lv = level(totalUsed, totalBudget);
-  const al = alerts(tops, d.budgets, spentTop, period.key);
+  const al = alerts(mTops, d.budgets, spentTop, period.key);
 
   const budgetCard = rows.length
     ? h('div', { class: 'card' },
