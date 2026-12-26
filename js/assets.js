@@ -249,7 +249,8 @@ function openAccountManager(allAccounts, reload) {
     const closeEd = openSheet(h('div', {},
       h('div', { class: 'sheet-head' }, h('h2', {}, acc ? '口座を編集' : '口座を追加'),
         h('button', { type: 'button', class: 'btn ghost small', onclick: () => closeEd(), 'aria-label': '閉じる' }, '✕')),
-      field('名前', name), field('種類', kindBox, '「投資」「証券」は総資産にだけ含め、純資産には含めません'),
+      field('名前', name), // ボタン(チップ)を label の中に入れない（Safari で、どのチップを押しても先頭のチップが選ばれてしまう）
+      h('div', { class: 'field' }, h('span', { class: 'field-label' }, '種類'), kindBox, h('span', { class: 'hint' }, '「投資」「証券」は総資産にだけ含め、純資産には含めません')),
       field('目標金額（円）', target, '達成率を表示します'), field('場所・メモ', place, '預けている金融機関など。共有・公開するときはご注意ください'),
       m,
       h('div', { class: 'row' }, h('span'), h('button', { type: 'button', class: 'btn primary', onclick: async (e) => {
