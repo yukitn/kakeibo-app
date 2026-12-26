@@ -201,6 +201,28 @@ function paintSettings(body) {
   const p = activeProfile();
   const status = h('p', { class: 'muted', role: 'status' });
   const exportStatus = h('p', { class: 'muted small-text', role: 'status' });
+
+  // 自動バックアップ（スプレッドシートのコピーをドライブに保存）。PCを使わず、ここで有効化・実行できる
+  const bkInfo = h('p', {}, '確認中…');
+  const bkMsg = h('p', { class: 'muted small-text', role: 'status' });
+  const bkEnable = h('button', { class: 'btn small primary', type: 'button', id: 'bk-enable', hidden: true }, '自動バックアップを有効にする');
+  const bkRun = h('button', { class: 'btn small', type: 'button', id: 'bk-run' }, '今すぐバックアップ');
+  const paintBackup = (r) => {
+    fill(bkInfo,
+      h('strong', {}, r.enabled ? '自動バックアップ：有効（毎週日曜の深夜）' : '自動バックアップ：まだ有効になっていません'), h('br'),
+      r.last_at ? `最新のコピー：${r.last_at}（${r.count}件を保管。最大${r.keep}件）` : 'コピーはまだありません');
+    bkEnable.hidden = !!r.enabled;
+  };
+  const bkCall = async (action, busyLabel, btn, okMsg) => {
+    const label = btn.textContent;
+    btn.disabled = true; btn.textContent = busyLabel; bkMsg.textContent = '';
+    try { paintBackup(await call(action, {}, { user_id: S.currentUserId() })); bkMsg.textContent = okMsg; }
+    catch (e) { bkMsg.textContent = errText(e); }
+    finally { btn.disabled = false; btn.textContent = label; }
+  };
+  bkEnable.addEventListener('click', () => bkCall('backup.setup', '設定中…', bkEnable, '自動バックアップを有効にしました'));
+  bkRun.addEventListener('click', () => bkCall('backup.run', '作成中…（数秒かかります）', bkRun, 'バックアップを作成しました'));
+  call('backup.status', {}, { user_id: S.currentUserId() }).then(paintBackup).catch((e) => { fill(bkInfo, errText(e)); });
   async function exportData(kind) {
     exportStatus.textContent = '書き出し中…';
     try {
@@ -270,6 +292,9 @@ function paintSettings(body) {
     h('div', { class: 'card' }, h('h3', {}, 'カテゴリ'),
       h('p', { class: 'muted small-text' }, 'カテゴリやサブカテゴリの追加・名前の変更・並べ替え・非表示ができます。非表示にしても過去の記録は残ります。'),
       h('button', { class: 'btn small', type: 'button', id: 'open-categories', onclick: () => openCategoryManager() }, 'カテゴリを管理する')),
+    h('div', { class: 'card' }, h('h3', {}, 'バックアップ（自動）'),
+      h('p', { class: 'muted small-text' }, 'データが壊れたり消えたりしたときのために、スプレッドシートのコピーを、Googleドライブの「家計簿バックアップ」フォルダに保存します。'),
+      bkInfo, h('div', { class: 'row-left' }, bkEnable, bkRun), bkMsg),
     h('div', { class: 'card' }, h('h3', {}, 'バックアップ（書き出し）'),
       h('p', { class: 'muted small-text' }, 'データは常にあなたのスプレッドシートにあります。ここでは Excel などで開ける CSV を保存できます。'),
       h('div', { class: 'row-left' },

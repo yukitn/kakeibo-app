@@ -96,3 +96,58 @@ export function monthlyNeeded(current, target, deadline, today) {
   if (left === null || left === 0 || remain <= 0) return null;
   return Math.ceil(remain / left);
 }
+
+/* ---------- 純資産・総資産・投資 ---------- */
+
+/** 投資として扱う口座の種類（純資産には含めず、総資産にだけ含める） */
+export const isInvestKind = (k) => k === 'investment' || k === 'securities';
+
+/** 純資産=投資以外の口座の合計、投資=投資口座の評価額の合計、総資産=その合計。latest は latestBalances の結果 */
+export function wealthSummary(accounts, latest) {
+  let net = 0, invest = 0;
+  accounts.forEach((a) => {
+    const l = latest.get(a.id);
+    if (!l) return;
+    if (isInvestKind(a.kind)) invest += l.balance; else net += l.balance;
+  });
+  return { net, invest, total: net + invest };
+}
+
+/** 目標に対する達成率(%)。目標が未設定(0/空)なら null */
+export const targetPct = (value, target) => (Number(target) > 0 ? Math.round((value / Number(target)) * 100) : null);
+
+const hasPrincipal = (s) => s.principal !== '' && s.principal != null && Number.isFinite(Number(s.principal));
+
+/**
+ * 投資口座の最新の評価額・元本・損益・利回り・今年の元本の増加分。記録が無ければ null。
+ * 元本が未入力なら、損益・利回り・増加分は null。
+ * 今年の増加分 = 最新の元本 − 前年末までの最後の元本（無ければ今年の最初の元本）。今年まだ記録が無ければ 0。
+ */
+export function investStats(snapshots, accountId, year) {
+  const mine = snapshots.filter((s) => s.asset_account_id === accountId).sort(byDate);
+  if (!mine.length) return null;
+  const last = mine[mine.length - 1];
+  const value = Number(last.balance);
+  const principal = hasPrincipal(last) ? Number(last.principal) : null;
+  const gain = principal === null ? null : value - principal;
+  const rate = principal > 0 ? gain / principal : null;
+  let contrib = null;
+  if (principal !== null) {
+    const ys = `${year}-01-01`;
+    if (last.date < ys) contrib = 0;
+    else {
+      const prev = mine.filter((s) => s.date < ys && hasPrincipal(s)).pop();
+      const first = mine.find((s) => s.date >= ys && hasPrincipal(s));
+      const base = prev ? Number(prev.principal) : first ? Number(first.principal) : null;
+      contrib = base === null ? null : principal - base;
+    }
+  }
+  return { value, principal, gain, rate, contrib, date: last.date };
+}
+
+/** 入力欄の金額文字列 → 整数（全角数字・カンマ・円記号を許容）。空は null、数字が無ければ NaN */
+export function parseAmount(str) {
+  const s = String(str ?? '').replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/[,，\s¥￥円]/g, '');
+  if (s === '') return null;
+  return /^\d+$/.test(s) ? Number(s) : NaN;
+}

@@ -48,3 +48,55 @@ export function alerts(topCats, budgets, spentTop, periodKey) {
   });
   return out.sort((a, b) => (a.level === b.level ? 0 : a.level === 'over' ? -1 : 1));
 }
+
+/* ---------- 予算の一括登録（貼り付けテキスト） ---------- */
+
+const toHalf = (s) => String(s).replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
+const norm = (s) => String(s).replace(/（/g, '(').replace(/）/g, ')').replace(/\s+/g, '');
+
+/**
+ * 1行に「カテゴリ名 金額」。区切りは空白・タブ・コロン・カンマのどれでもよい（表計算からの貼り付けも可）。
+ * サブカテゴリは「親/子」「親>子」。「#」以降はコメント。金額は ¥・カンマ・円・全角数字を許容。
+ * @return {{line:string, name?:string, parent?:string, sub?:string, amount?:number, error?:string}[]}
+ */
+export function parseBudgetText(text) {
+  const rows = [];
+  String(text || '').split(/\r?\n/).forEach((raw) => {
+    const line = raw.replace(/[#＃].*$/, '').trim();
+    if (!line) return;
+    const m = line.match(/^(.*?\S)[\s:：,，]+[¥￥]?([0-9０-９][0-9０-９,，]*)\s*円?$/);
+    if (!m) { rows.push({ line, error: '金額が読み取れません' }); return; }
+    const parts = m[1].split(/\s*[/>›＞]\s*/).map((s) => s.trim()).filter(Boolean);
+    rows.push({ line, name: parts[parts.length - 1], parent: parts.length > 1 ? parts[0] : '', amount: Number(toHalf(m[2]).replace(/[,，]/g, '')) });
+  });
+  return rows;
+}
+
+const isOn = (c) => c.is_active !== false && c.is_active !== 'FALSE';
+
+/**
+ * 解析した行を、現在（表示中）の支出カテゴリに対応づける。annual が真なら金額を年額とみなして月額=年額÷12（四捨五入）。
+ * status: ok | unknown(該当カテゴリなし) | zero(0円) | error(解析失敗)
+ */
+export function matchBudgetRows(rows, categories, { annual = false } = {}) {
+  const activeIds = new Set(categories.filter(isOn).map((c) => c.id));
+  const cats = categories.filter((c) => c.kind === 'expense' && isOn(c) && (!c.parent_id || activeIds.has(c.parent_id)));   // 非表示の親の下のサブも対象外
+  const tops = cats.filter((c) => !c.parent_id);
+  const subsOf = (id) => cats.filter((c) => c.parent_id === id);
+  const find = (list, name) => list.find((c) => norm(c.name) === norm(name))
+    || (norm(name) === '投資' ? list.find((c) => norm(c.name) === '投資(積立)') : undefined);
+  return rows.map((r) => {
+    if (r.error) return { ...r, status: 'error' };
+    let cat = null;
+    if (r.parent) { const p = find(tops, r.parent); cat = p ? find(subsOf(p.id), r.name) || null : null; }
+    else {
+      cat = find(tops, r.name) || null;
+      if (!cat) { const hits = cats.filter((c) => c.parent_id && norm(c.name) === norm(r.name)); if (hits.length === 1) cat = hits[0]; }
+    }
+    const monthly = annual ? Math.round(r.amount / 12) : r.amount;
+    const label = (r.parent ? `${r.parent} › ` : '') + r.name;
+    if (!cat) return { ...r, label, status: 'unknown', monthly };
+    if (!(monthly > 0)) return { ...r, label, cat, status: 'zero', monthly };
+    return { ...r, label, cat, status: 'ok', monthly };
+  });
+}
