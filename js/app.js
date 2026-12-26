@@ -207,6 +207,11 @@ function paintSettings(body) {
   const bkMsg = h('p', { class: 'muted small-text', role: 'status' });
   const bkEnable = h('button', { class: 'btn small primary', type: 'button', id: 'bk-enable', hidden: true }, '自動バックアップを有効にする');
   const bkRun = h('button', { class: 'btn small', type: 'button', id: 'bk-run' }, '今すぐバックアップ');
+  // Google の権限承認が済んでいないとき（初回のみ）は、対処法を添える
+  const bkErr = (e) => {
+    const m = errText(e);
+    return /権限|permission|authoriz|承認/i.test(m) ? `${m}　→ 初回だけ、PCで Apps Script のエディタを開き、関数「setupWeeklyBackup」を選んで「実行」し、権限を承認してください（案内は導入ガイド6）。` : m;
+  };
   const paintBackup = (r) => {
     fill(bkInfo,
       h('strong', {}, r.enabled ? '自動バックアップ：有効（毎週日曜の深夜）' : '自動バックアップ：まだ有効になっていません'), h('br'),
@@ -217,12 +222,12 @@ function paintSettings(body) {
     const label = btn.textContent;
     btn.disabled = true; btn.textContent = busyLabel; bkMsg.textContent = '';
     try { paintBackup(await call(action, {}, { user_id: S.currentUserId() })); bkMsg.textContent = okMsg; }
-    catch (e) { bkMsg.textContent = errText(e); }
+    catch (e) { bkMsg.textContent = bkErr(e); }
     finally { btn.disabled = false; btn.textContent = label; }
   };
   bkEnable.addEventListener('click', () => bkCall('backup.setup', '設定中…', bkEnable, '自動バックアップを有効にしました'));
   bkRun.addEventListener('click', () => bkCall('backup.run', '作成中…（数秒かかります）', bkRun, 'バックアップを作成しました'));
-  call('backup.status', {}, { user_id: S.currentUserId() }).then(paintBackup).catch((e) => { fill(bkInfo, errText(e)); });
+  call('backup.status', {}, { user_id: S.currentUserId() }).then(paintBackup).catch((e) => { fill(bkInfo, bkErr(e)); });
   async function exportData(kind) {
     exportStatus.textContent = '書き出し中…';
     try {
