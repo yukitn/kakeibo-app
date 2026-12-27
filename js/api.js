@@ -35,7 +35,7 @@ async function post(url, token, action, payload, client) {
 }
 
 // 読み取り系 action。これ以外（書き込み）が成功したら lastWriteAt を更新し、それより古い端末内キャッシュは先出ししない
-const READ_ACTIONS = /^(bootstrap|dashboard|auth\.check|data\.export|image\.get|tx\.list|tx\.stats|[a-z]+\.list)$/;
+const READ_ACTIONS = /^(bootstrap|dashboard|auth\.check|data\.export|image\.get|tx\.list|tx\.stats|tx\.matrix|[a-z]+\.list)$/;
 export let lastWriteAt = 0;
 
 /** 登録済みプロファイルで呼び出す（トークンはメモリから） */

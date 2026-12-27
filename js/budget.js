@@ -3,10 +3,10 @@ import { call } from './api.js';
 import { getPeriod, shiftPeriod, periodOfKey, today } from './period.js';
 import { h, field, chip, errText, openSheet, toast, yen, fill } from './ui.js';
 import { createKeypad, evaluate } from './keypad.js';
-import { resolveBudget, level, ratioPct, spentMaps, alerts, parseBudgetText, matchBudgetRows, annualCategoryIds, annualBudget, monthlyTops } from './budget-calc.js';
+import { resolveBudget, level, ratioPct, spentMaps, alerts, parseBudgetText, matchBudgetRows, annualCategoryIds, annualBudget, monthlyTops, yearBudgetTotal } from './budget-calc.js';
 import * as S from './state.js';
 
-const st = { key: null };
+const st = { key: null, view: 'month', open: new Set() };
 const SRC_LABEL = { month: 'この月だけ', year: 'この年', default: '' };
 const yearOf = (key) => String(key).slice(0, 4);
 
@@ -28,16 +28,21 @@ export async function paintBudget(body) {
   await S.ensureBoot().catch(() => {});
   if (!st.key) st.key = getPeriod(today(), S.startDay()).key;
   const period = periodOfKey(st.key, S.startDay());
+  const yearMode = st.view === 'year';
+  const year = yearOf(st.key);
   const reload = () => paintBudget(body);
+  const step = (n) => { st.key = shiftPeriod(st.key, yearMode ? n * 12 : n, S.startDay()).key; reload(); };
   const list = h('div', {}, h('p', { class: 'muted' }, '読み込み中…'));
 
-  fill(body, 
+  fill(body,
     h('h2', {}, '予算'),
+    h('div', { class: 'seg small', role: 'group', 'aria-label': '表示の切り替え' },
+      [['month', '月ごと'], ['year', '年間']].map(([k, l]) => h('button', { type: 'button', class: 'seg-btn' + (st.view === k ? ' on' : ''), 'aria-pressed': String(st.view === k), onclick: () => { st.view = k; reload(); } }, l))),
     h('div', { class: 'month-nav' },
-      h('button', { type: 'button', class: 'btn small', 'aria-label': '前の月', onclick: () => { st.key = shiftPeriod(st.key, -1, S.startDay()).key; reload(); } }, '‹'),
-      h('strong', {}, `${st.key.replace('-', '年')}月`),
-      h('button', { type: 'button', class: 'btn small', 'aria-label': '次の月', onclick: () => { st.key = shiftPeriod(st.key, 1, S.startDay()).key; reload(); } }, '›')),
-    h('p', { class: 'muted center-text' }, `${period.from.replace(/-/g, '/')} 〜 ${period.to.replace(/-/g, '/')}`),
+      h('button', { type: 'button', class: 'btn small', 'aria-label': yearMode ? '前の年' : '前の月', onclick: () => step(-1) }, '‹'),
+      h('strong', {}, yearMode ? `${year}年` : `${st.key.replace('-', '年')}月`),
+      h('button', { type: 'button', class: 'btn small', 'aria-label': yearMode ? '次の年' : '次の月', onclick: () => step(1) }, '›')),
+    !yearMode && h('p', { class: 'muted center-text' }, `${period.from.replace(/-/g, '/')} 〜 ${period.to.replace(/-/g, '/')}`),
     h('div', { class: 'row-left' }, h('button', { type: 'button', class: 'btn small', id: 'bud-bulk', onclick: () => openBulkBudget(reload) }, '予算をまとめて登録')),
     list);
 
@@ -48,35 +53,54 @@ export async function paintBudget(body) {
       const [bl, stats, yStats] = await Promise.all([
         call('budget.list', {}, client),
         call('tx.stats', { from: period.from, to: period.to }, client),
-        call('tx.stats', { from: `${y}-01-01`, to: `${y}-12-31` }, client)   // 年間枠の「今年の使用額」用
+        call('tx.stats', { from: `${y}-01-01`, to: `${y}-12-31` }, client)   // 年間表示・年間枠の「今年の使用額」用
       ]);
       return { bl, stats, yStats };
     }, ({ bl, stats, yStats }) => {
-    const budgets = bl.items;
-    const { top: spentTop, sub: spentSub } = spentMaps(stats.by_category);
-    const allTops = S.topCategories('expense');
-    const tops = monthlyTops(allTops, budgets);                          // 月次: 年間枠のカテゴリは除く
-    const annualTops = allTops.filter((c) => annualCategoryIds(budgets).has(c.id));
-    const yearSpent = spentMaps(yStats.by_category).top;
+      const budgets = bl.items;
+      const { top: spentTop, sub: spentSub } = spentMaps(stats.by_category);
+      const { top: yTop, sub: ySub } = spentMaps(yStats.by_category);
+      const allTops = S.topCategories('expense');
+      const tops = monthlyTops(allTops, budgets);                          // 毎月の予算: 年間枠のカテゴリは除く
+      const annualTops = allTops.filter((c) => annualCategoryIds(budgets).has(c.id));
+      const note = h('p', { class: 'note' }, 'カテゴリ名をタップして予算を設定できます。「▸ 内訳」でサブカテゴリを開けます（サブの予算は別枠で、警告は大カテゴリの合計のみ）。臨時支出のカテゴリは、設定の範囲で「年間枠」を選ぶと「年間枠」欄で年の合計として管理できます。');
 
-    // 合計（大カテゴリ予算の合計 vs 予算を持つカテゴリの使用額）
-    let totalBudget = 0, totalUsed = 0;
-    tops.forEach((c) => {
-      const b = resolveBudget(budgets, c.id, st.key);
-      if (b) { totalBudget += b.amount; totalUsed += spentTop.get(c.id) || 0; }
-    });
-    const al = alerts(tops, budgets, spentTop, st.key);
+      if (yearMode) {
+        const cur = getPeriod(today(), S.startDay()).key;
+        const upTo = year === cur.slice(0, 4) ? Number(cur.slice(5)) : year < cur.slice(0, 4) ? 12 : 0;
+        const ctx = { mode: 'year', budgets, spentTop: yTop, spentSub: ySub, reload, year, upTo };
+        let tb = 0, tu = 0, tp = 0;
+        tops.forEach((c) => { const b = yearBudgetTotal(budgets, c.id, year); if (b > 0) { tb += b; tu += yTop.get(c.id) || 0; tp += yearBudgetTotal(budgets, c.id, year, upTo); } });
+        annualTops.forEach((c) => { const b = annualBudget(budgets, c.id, year); if (b) { tb += b.amount; tu += yTop.get(c.id) || 0; tp += b.amount; } });
+        fill(list,
+          tb > 0 && h('div', { class: 'card' },
+            h('div', { class: 'row tight' }, h('strong', {}, `${year}年の予算の合計`), h('span', { class: 'muted' }, `${yen(tu)} / ${yen(tb)}`)),
+            bar(tu, tb), h('p', { class: 'muted small-text' }, remainText(tu, tb)),
+            upTo > 0 && upTo < 12 && h('p', { class: 'muted small-text ' + (tu > tp ? 'expense' : '') }, `${upTo}月までの予算 ${yen(tp)}（年間枠は全額を含む）に対し ${tu > tp ? yen(tu - tp) + ' 多い' : yen(tp - tu) + ' 少ない'}`)),
+          h('div', { class: 'card' }, h('strong', {}, '毎月の予算（年間の状況）'), tops.map((c) => categoryBlock(c, ctx))),
+          annualTops.length > 0 && annualCard(annualTops, budgets, yTop, reload),
+          note);
+        return;
+      }
 
-    fill(list, 
-      al.length > 0 && h('div', { class: 'card alert', role: 'status' },
-        al.map((a) => h('p', {}, (a.level === 'over' ? '⚠️ ' : '🔔 ') + `${a.category.name}：` +
-          (a.level === 'over' ? `予算を ${yen(a.used - a.budget)} 超えています` : `予算の ${Math.round((a.used / a.budget) * 100)}% に達しました`)))),
-      totalBudget > 0 && h('div', { class: 'card' },
-        h('div', { class: 'row tight' }, h('strong', {}, '予算の合計'), h('span', { class: 'muted' }, `${yen(totalUsed)} / ${yen(totalBudget)}`)),
-        bar(totalUsed, totalBudget), h('p', { class: 'muted small-text' }, remainText(totalUsed, totalBudget))),
-      h('div', { class: 'card' }, h('strong', {}, '毎月の予算'), tops.map((c) => categoryBlock(c, budgets, spentTop, spentSub, reload))),
-      annualTops.length > 0 && annualCard(annualTops, budgets, yearSpent, reload),
-      h('p', { class: 'note' }, 'カテゴリ名をタップして予算を設定できます。サブカテゴリの予算は別枠で、超過しても警告は大カテゴリの合計のみ表示します。臨時支出のカテゴリは、設定の範囲で「年間枠」を選ぶと「年間枠」欄で年の合計として管理できます。'));
+      // 月ごと: 大カテゴリごとの月の支出状況（サブカテゴリは「内訳」を開いたときだけ表示）
+      const ctx = { mode: 'month', budgets, spentTop, spentSub, reload };
+      let totalBudget = 0, totalUsed = 0;
+      tops.forEach((c) => {
+        const b = resolveBudget(budgets, c.id, st.key);
+        if (b) { totalBudget += b.amount; totalUsed += spentTop.get(c.id) || 0; }
+      });
+      const al = alerts(tops, budgets, spentTop, st.key);
+      fill(list,
+        al.length > 0 && h('div', { class: 'card alert', role: 'status' },
+          al.map((a) => h('p', {}, (a.level === 'over' ? '⚠️ ' : '🔔 ') + `${a.category.name}：` +
+            (a.level === 'over' ? `予算を ${yen(a.used - a.budget)} 超えています` : `予算の ${Math.round((a.used / a.budget) * 100)}% に達しました`)))),
+        totalBudget > 0 && h('div', { class: 'card' },
+          h('div', { class: 'row tight' }, h('strong', {}, '予算の合計'), h('span', { class: 'muted' }, `${yen(totalUsed)} / ${yen(totalBudget)}`)),
+          bar(totalUsed, totalBudget), h('p', { class: 'muted small-text' }, remainText(totalUsed, totalBudget))),
+        h('div', { class: 'card' }, h('strong', {}, '毎月の予算'), tops.map((c) => categoryBlock(c, ctx))),
+        annualTops.length > 0 && annualCard(annualTops, budgets, yTop, reload),
+        note);
     });
   } catch (e) {
     fill(list, h('p', { class: 'msg' }, errText(e)));
@@ -104,25 +128,34 @@ function annualCard(cats, budgets, yearSpent, reload) {
     rows);
 }
 
-function categoryBlock(cat, budgets, spentTop, spentSub, reload) {
-  const b = resolveBudget(budgets, cat.id, st.key);
+/** 大カテゴリ1つ分。ctx.mode: month=この月の予算、year=年の予算（毎月の予算の12か月合計）と今年の使用額 */
+function categoryBlock(cat, ctx) {
+  const { budgets, spentTop, spentSub, reload, mode } = ctx;
+  const isYear = mode === 'year';
+  const budgetOf = (c) => isYear ? (yearBudgetTotal(budgets, c.id, ctx.year) || null) : (resolveBudget(budgets, c.id, st.key)?.amount ?? null);
+  const src = isYear ? null : resolveBudget(budgets, cat.id, st.key);
+  const amount = budgetOf(cat);
   const used = spentTop.get(cat.id) || 0;
   const subs = S.subCategories(cat.id);
+  const open = st.open.has(cat.id);
+  const pace = isYear && ctx.upTo > 0 && ctx.upTo < 12 && amount ? yearBudgetTotal(budgets, cat.id, ctx.year, ctx.upTo) : 0;
   const head = h('button', { type: 'button', class: 'bud-head', onclick: () => openBudgetEditor(cat, budgets, reload) },
     h('div', { class: 'row tight' },
-      h('span', { class: 'bud-name' }, `${cat.icon || ''} ${cat.name}`, b && b.source !== 'default' && h('span', { class: 'badge' }, SRC_LABEL[b.source])),
-      h('span', { class: 'bud-amt' }, b ? `${yen(used)} / ${yen(b.amount)}` : `${yen(used)}　予算未設定`)),
-    b ? [bar(used, b.amount), h('span', { class: 'muted small-text ' + (level(used, b.amount) === 'over' ? 'expense' : '') }, remainText(used, b.amount))] : null);
+      h('span', { class: 'bud-name' }, `${cat.icon || ''} ${cat.name}`, src && src.source !== 'default' && h('span', { class: 'badge' }, SRC_LABEL[src.source])),
+      h('span', { class: 'bud-amt' }, amount ? `${yen(used)} / ${yen(amount)}` : `${yen(used)}　予算未設定`)),
+    amount ? [bar(used, amount), h('span', { class: 'muted small-text ' + (level(used, amount) === 'over' ? 'expense' : '') }, remainText(used, amount) + (pace ? `　（${ctx.upTo}月までの予算 ${yen(pace)}）` : ''))] : null);
 
-  const subRows = subs.map((s) => {
-    const sb = resolveBudget(budgets, s.id, st.key);
+  const subRows = open ? subs.map((s) => {
+    const sa = budgetOf(s);
     const su = spentSub.get(s.id) || 0;
-    if (!sb && !su) return h('button', { type: 'button', class: 'bud-sub muted', onclick: () => openBudgetEditor(s, budgets, reload, cat) }, `└ ${s.name}　予算未設定`);
+    if (!sa && !su) return h('button', { type: 'button', class: 'bud-sub muted', onclick: () => openBudgetEditor(s, budgets, reload, cat) }, `└ ${s.name}　予算未設定`);
     return h('button', { type: 'button', class: 'bud-sub', onclick: () => openBudgetEditor(s, budgets, reload, cat) },
-      h('div', { class: 'row tight' }, h('span', {}, `└ ${s.name}`), h('span', { class: 'bud-amt' }, sb ? `${yen(su)} / ${yen(sb.amount)}` : yen(su))),
-      sb && bar(su, sb.amount, { sub: true }));
-  });
-  return h('div', { class: 'bud-block' }, head, subs.length > 0 && h('div', { class: 'bud-subs' }, subRows));
+      h('div', { class: 'row tight' }, h('span', {}, `└ ${s.name}`), h('span', { class: 'bud-amt' }, sa ? `${yen(su)} / ${yen(sa)}` : yen(su))),
+      sa && bar(su, sa, { sub: true }));
+  }) : null;
+  const toggle = subs.length > 0 && h('button', { type: 'button', class: 'bud-toggle', 'aria-expanded': String(open),
+    onclick: () => { open ? st.open.delete(cat.id) : st.open.add(cat.id); reload(); } }, `${open ? '▾' : '▸'} 内訳（サブカテゴリ ${subs.length}）`);
+  return h('div', { class: 'bud-block' }, head, toggle, open && h('div', { class: 'bud-subs' }, subRows));
 }
 
 /** 予算エディタ: 設定範囲（毎月/この月だけ/この年）を選び、テンキーで金額入力 */

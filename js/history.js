@@ -6,6 +6,7 @@ import { openEntry } from './entry.js';
 import { alerts, resolveBudget, level, spentMaps, monthlyTops } from './budget-calc.js';
 import { bar, remainText } from './budget.js';
 import { ring } from './charts.js';
+import { buildCalendar } from './calendar.js';
 import { pending, removeItem, syncOutbox, cacheGet, cachePut } from './queue.js';
 import { activeProfile } from './store.js';
 import * as S from './state.js';
@@ -174,6 +175,10 @@ function renderHome(body, d, period, pendCard, note) {
       h('div', { class: 'card stat' }, h('span', { class: 'muted' }, '収入'), h('strong', { class: 'income' }, yen(income))),
       h('div', { class: 'card stat' }, h('span', { class: 'muted' }, '支出'), h('strong', { class: 'expense' }, yen(expense))),
       h('div', { class: 'card stat' }, h('span', { class: 'muted' }, '収支'), h('strong', { class: income - expense >= 0 ? 'income' : 'expense' }, (income - expense < 0 ? '−' : '') + yen(Math.abs(income - expense))))),
+    d.days && h('div', { class: 'card' },
+      h('div', { class: 'row tight' }, h('h3', {}, '入力カレンダー'), h('button', { type: 'button', class: 'btn small ghost', onclick: () => goTab('history') }, 'くわしく ›')),
+      h('p', { class: 'muted small-text' }, '● は入力のある日です。日付をタップすると、その日の確認と入力ができます。'),
+      buildCalendar(period, d.days, (date) => openDay(date, () => paintHome(body)), { compact: true, todayStr: today() })),
     budgetCard,
     h('div', { class: 'grid2' },
       h('div', { class: 'card' }, h('h3', {}, '支出の内訳'),
@@ -188,42 +193,65 @@ function renderHome(body, d, period, pendCard, note) {
 
 const goalPctSafe = (used, budget) => (budget > 0 ? Math.round((used / budget) * 100) : 0);
 
+/** ある日の入力の確認と、その日付での新規入力 */
+export function openDay(date, onChanged = () => {}) {
+  const box = h('div', {}, h('p', { class: 'muted' }, '読み込み中…'));
+  const close = openSheet(h('div', { class: 'detail' },
+    h('div', { class: 'sheet-head' }, h('h2', {}, dateLabel(date)),
+      h('button', { type: 'button', class: 'btn ghost small', onclick: () => close(), 'aria-label': '閉じる' }, '✕')),
+    box,
+    h('button', { type: 'button', class: 'btn primary', onclick: () => { close(); openEntry({ date, onSaved: onChanged }); } }, '＋ この日に入力する')), { label: 'この日の入力' });
+  call('tx.list', { from: date, to: date, limit: 200 }, { user_id: S.currentUserId() }).then((r) => {
+    fill(box, r.items.length
+      ? h('div', { class: 'tx-list' }, r.items.map((t) => txRow(t, (x) => { close(); openDetail(x, onChanged); })))
+      : h('p', { class: 'muted' }, 'この日の入力はありません'));
+  }).catch((e) => fill(box, h('p', { class: 'msg' }, errText(e))));
+}
+
 /* ---------- 履歴 ---------- */
-const hist = { key: null, keyword: '', type: '', category: '', tag: '' };
+const hist = { key: null, keyword: '', type: '', category: '', tag: '', view: 'list', open: new Set() };
+const VIEWS = [['list', 'リスト'], ['cal', 'カレンダー'], ['year', '年間']];
 
 export async function paintHistory(body) {
   await S.ensureBoot().catch(() => {});
   if (!hist.key) hist.key = getPeriod(today(), S.startDay()).key;
   const period = periodOfKey(hist.key, S.startDay());
+  const year = hist.key.slice(0, 4);
+  const yearMode = hist.view === 'year';
 
   const list = h('div', { class: 'tx-groups' }, h('p', { class: 'muted' }, '読み込み中…'));
   const summary = h('p', { class: 'muted' });
   const reload = () => paintHistory(body);
+  const step = (n) => { hist.key = shiftPeriod(hist.key, yearMode ? n * 12 : n, S.startDay()).key; reload(); };
 
   const kw = h('input', { type: 'search', placeholder: '備考で検索', value: hist.keyword, 'aria-label': '備考で検索',
     onkeydown: (e) => { if (e.key === 'Enter') { hist.keyword = e.target.value.trim(); reload(); } },
     onchange: (e) => { hist.keyword = e.target.value.trim(); reload(); } });
+  const catTypes = yearMode && hist.type ? [hist.type] : ['expense', 'income'];
   const catSel = h('select', { 'aria-label': 'カテゴリで絞り込み', onchange: (e) => { hist.category = e.target.value; reload(); } },
     h('option', { value: '' }, 'すべてのカテゴリ'),
-    [...S.topCategories('expense'), ...S.topCategories('income')].map((c) => h('option', { value: c.id, selected: hist.category === c.id }, c.name)));
+    catTypes.flatMap((k) => S.topCategories(k)).map((c) => h('option', { value: c.id, selected: hist.category === c.id }, c.name)));
   const tagSel = h('select', { 'aria-label': 'タグで絞り込み', onchange: (e) => { hist.tag = e.target.value; reload(); } },
     h('option', { value: '' }, 'すべてのタグ'),
     S.tags().map((t) => h('option', { value: t.id, selected: hist.tag === t.id }, '#' + t.name)));
 
-  fill(body, 
+  fill(body,
     h('h2', {}, '履歴'),
+    h('div', { class: 'seg small', role: 'group', 'aria-label': '表示の切り替え' },
+      VIEWS.map(([k, l]) => h('button', { type: 'button', class: 'seg-btn' + (hist.view === k ? ' on' : ''), 'aria-pressed': String(hist.view === k), onclick: () => { hist.view = k; reload(); } }, l))),
     h('div', { class: 'month-nav' },
-      h('button', { type: 'button', class: 'btn small', 'aria-label': '前の月', onclick: () => { hist.key = shiftPeriod(hist.key, -1, S.startDay()).key; reload(); } }, '‹'),
-      h('strong', {}, `${hist.key.replace('-', '年')}月`),
-      h('button', { type: 'button', class: 'btn small', 'aria-label': '次の月', onclick: () => { hist.key = shiftPeriod(hist.key, 1, S.startDay()).key; reload(); } }, '›')),
-    h('p', { class: 'muted center-text' }, periodLabel(period)),
+      h('button', { type: 'button', class: 'btn small', 'aria-label': yearMode ? '前の年' : '前の月', onclick: () => step(-1) }, '‹'),
+      h('strong', {}, yearMode ? `${year}年` : `${hist.key.replace('-', '年')}月`),
+      h('button', { type: 'button', class: 'btn small', 'aria-label': yearMode ? '次の年' : '次の月', onclick: () => step(1) }, '›')),
+    !yearMode && h('p', { class: 'muted center-text' }, periodLabel(period)),
     h('div', { class: 'seg small', role: 'group', 'aria-label': '収支で絞り込み' },
       [['', 'すべて'], ['expense', '支出'], ['income', '収入']].map(([k, l]) =>
-        h('button', { type: 'button', class: 'seg-btn' + (hist.type === k ? ' on' : ''), 'aria-pressed': String(hist.type === k), onclick: () => { hist.type = k; reload(); } }, l))),
-    h('div', { class: 'filters' }, kw, catSel, tagSel),
+        h('button', { type: 'button', class: 'seg-btn' + (hist.type === k ? ' on' : ''), 'aria-pressed': String(hist.type === k), onclick: () => { hist.type = k; if (yearMode) hist.category = ''; reload(); } }, l))),
+    h('div', { class: 'filters' }, yearMode ? catSel : [kw, catSel, tagSel]),
     summary, list);
 
   try {
+    if (yearMode) { await paintYear(list, summary, year, reload); return; }
     const q = { from: period.from, to: period.to, limit: 1000 };
     if (hist.type) q.type = hist.type;
     if (hist.keyword) q.keyword = hist.keyword;
@@ -234,6 +262,13 @@ export async function paintHistory(body) {
       if (hist.tag) items = items.filter((t) => String(t.tags).split(';').includes(hist.tag));
 
       summary.textContent = `${items.length}件　収入 ${yen(sum(items, 'income'))} ／ 支出 ${yen(sum(items, 'expense'))}`;
+      if (hist.view === 'cal') {
+        const info = {};
+        items.forEach((t) => { const o = info[t.date] || (info[t.date] = { n: 0, amt: 0 }); o.n++; if (t.type === 'expense') o.amt += Number(t.amount); });
+        fill(list, h('div', { class: 'card' }, buildCalendar(period, info, (date) => openDay(date, reload), { todayStr: today() }),
+          h('p', { class: 'ymat-note' }, '入力のある日は白いマスで、支出の合計（または件数）が出ます。日付をタップすると、その日の確認と入力ができます。上の絞り込み（カテゴリ・タグ・備考）も反映されます。')));
+        return;
+      }
       if (!items.length) { fill(list, h('p', { class: 'muted' }, '該当する記録はありません')); return; }
       const groups = new Map();
       items.forEach((t) => groups.set(t.date, [...(groups.get(t.date) || []), t]));
@@ -245,4 +280,73 @@ export async function paintHistory(body) {
   } catch (e) {
     fill(list, h('p', { class: 'msg' }, errText(e)));
   }
+}
+
+/** 年間表: カテゴリ × 1〜12月。「その月に入力があるか」を一覧する */
+async function paintYear(list, summary, year, reload) {
+  const nowKey = getPeriod(today(), S.startDay()).key;
+  const lastIdx = year === nowKey.slice(0, 4) ? Number(nowKey.slice(5)) : year < nowKey.slice(0, 4) ? 12 : 0;   // この月までを「入力もれ」判定の対象にする
+  await S.swr('tx.matrix', { from: `${year}-01-01`, to: `${year}-12-31` }, ({ rows }) => {
+    const types = hist.type ? [hist.type] : ['expense', 'income'];
+    summary.textContent = '';
+    const cards = types.map((type) => yearCard(type, rows.filter((r) => r.type === type && String(r.key).slice(0, 4) === year), year, lastIdx, reload)).filter(Boolean);
+    fill(list, ...(cards.length ? cards : [h('p', { class: 'muted' }, '該当する記録はありません')]),
+      h('p', { class: 'ymat-note' }, '薄い黄色のマスは、そのカテゴリで他の月には入力があるのに、その月だけ入力がない月です（3か月以上入力があるカテゴリが対象）。金額のマスをタップすると、その月のリストが開きます。カテゴリ名をタップすると、内訳（サブカテゴリ）が開きます。'));
+  });
+}
+
+function yearCard(type, rows, year, lastIdx, reload) {
+  const blank = () => ({ amt: Array(12).fill(0), cnt: Array(12).fill(0) });
+  const tops = new Map(), subs = new Map();   // カテゴリID → 月別配列
+  rows.forEach((r) => {
+    const i = Number(String(r.key).slice(5)) - 1;
+    if (!(i >= 0 && i < 12)) return;
+    const t = tops.get(r.category_id) || tops.set(r.category_id, blank()).get(r.category_id);
+    t.amt[i] += r.amount; t.cnt[i] += r.count;
+    if (r.subcategory_id) {
+      const s2 = subs.get(r.subcategory_id) || subs.set(r.subcategory_id, blank()).get(r.subcategory_id);
+      s2.amt[i] += r.amount; s2.cnt[i] += r.count;
+    }
+  });
+  // 現在のカテゴリ（表示順）＋ 過去に使われた非表示カテゴリ
+  let cats = S.topCategories(type);
+  const known = new Set(cats.map((c) => c.id));
+  [...tops.keys()].filter((id) => !known.has(id)).forEach((id) => { const c = S.catById(id); if (c) cats = [...cats, c]; });
+  if (hist.category) cats = cats.filter((c) => c.id === hist.category);
+  if (!cats.length) return null;
+
+  const fmt = (n) => Number(n).toLocaleString('ja-JP');
+  const cellOf = (arr, i, catId) => {
+    const has = arr.cnt[i] > 0;
+    const months = arr.cnt.slice(0, lastIdx).filter((n) => n > 0).length;
+    const gap = !has && i < lastIdx && months >= 3;
+    return h('td', {
+      class: 'ym-cell' + (gap ? ' ym-gap' : '') + (has ? '' : ' ym-zero'),
+      onclick: () => { hist.view = 'list'; hist.key = `${year}-${String(i + 1).padStart(2, '0')}`; hist.category = catId; reload(); },
+      'aria-label': `${i + 1}月${has ? ' ' + fmt(arr.amt[i]) + '円' : gap ? ' 入力なし（もれの可能性）' : ' 入力なし'}`
+    }, has ? fmt(arr.amt[i]) : gap ? '未' : '·');
+  };
+  const total = (arr) => arr.amt.reduce((a, b) => a + b, 0);
+  const trs = [];
+  const colTotal = Array(12).fill(0);
+  cats.forEach((c) => {
+    const arr = tops.get(c.id) || blank();
+    arr.amt.forEach((a, i) => { colTotal[i] += a; });
+    const kids = S.subCategories(c.id).filter((sc) => subs.has(sc.id) || hist.category === c.id);
+    const open = kids.length > 0 && (hist.category === c.id || hist.open.has(c.id));
+    trs.push(h('tr', {}, h('th', { scope: 'row', class: 'ym-name' },
+      kids.length ? h('button', { type: 'button', 'aria-expanded': String(open), onclick: () => { hist.open.has(c.id) ? hist.open.delete(c.id) : hist.open.add(c.id); reload(); } }, `${open ? '▾' : '▸'} ${c.icon || ''}${c.name}`) : `${c.icon || ''}${c.name}`),
+      arr.amt.map((_, i) => cellOf(arr, i, c.id)), h('td', { class: 'ym-sum' }, fmt(total(arr)))));
+    if (open) kids.forEach((sc) => {
+      const sa = subs.get(sc.id) || blank();
+      trs.push(h('tr', { class: 'ym-sub' }, h('th', { scope: 'row', class: 'ym-name' }, sc.name),
+        sa.amt.map((_, i) => cellOf(sa, i, c.id)), h('td', { class: 'ym-sum' }, fmt(total(sa)))));
+    });
+  });
+  const head = h('tr', {}, h('th', { class: 'ym-name' }, ''),
+    Array.from({ length: 12 }, (_, i) => h('th', { scope: 'col', class: i + 1 === lastIdx ? 'now' : '' }, `${i + 1}月`)), h('th', {}, '合計'));
+  const foot = h('tr', { class: 'ym-total' }, h('th', { class: 'ym-name' }, '合計'), colTotal.map((a) => h('td', {}, a ? fmt(a) : '·')), h('td', { class: 'ym-sum' }, fmt(colTotal.reduce((a, b) => a + b, 0))));
+  return h('section', { class: 'card' },
+    h('h3', {}, `${year}年 ${type === 'income' ? '収入' : '支出'}`),
+    h('div', { class: 'ymat-wrap' }, h('table', { class: 'ymat' }, h('thead', {}, head), h('tbody', {}, trs, hist.category ? null : foot))));
 }

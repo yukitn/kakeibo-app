@@ -13,7 +13,7 @@ import * as S from './state.js';
  * @param {object} [opts.tx]      編集対象の取引（無ければ新規）
  * @param {function} opts.onSaved 保存/更新後に呼ばれる
  */
-export function openEntry({ tx = null, onSaved = () => {} } = {}) {
+export function openEntry({ tx = null, date = null, onSaved = () => {} } = {}) {
   const s = load();
   const lastAcc = (s.lastAccount || {})[s.activeId] || '';
   const st = {
@@ -23,7 +23,7 @@ export function openEntry({ tx = null, onSaved = () => {} } = {}) {
     subId: tx?.subcategory_id || '',
     accountId: tx?.account_id || lastAcc || S.accounts()[0]?.id || '',
     tags: tx?.tags ? String(tx.tags).split(';').filter(Boolean) : [],
-    date: tx?.date || today(),
+    date: tx?.date || date || today(),
     memo: tx?.memo || '',
     receipt: tx?.receipt_file_id ? { file_id: tx.receipt_file_id, url: tx.receipt_url } : null,
     newImage: null,   // data URL（未アップロード）

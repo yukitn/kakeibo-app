@@ -119,3 +119,13 @@ export function monthlyTops(tops, budgets) {
   const a = annualCategoryIds(budgets);
   return tops.filter((c) => !a.has(c.id));
 }
+
+/** その年の毎月の予算の合計（月ごとに 該当月→該当年→基本 の順で解決）。upTo=12 以外なら 1〜upTo月まで。予算が無ければ 0 */
+export function yearBudgetTotal(budgets, categoryId, year, upTo = 12) {
+  let sum = 0;
+  for (let m = 1; m <= upTo; m++) {
+    const b = resolveBudget(budgets, categoryId, `${year}-${String(m).padStart(2, '0')}`);
+    if (b) sum += b.amount;
+  }
+  return sum;
+}
