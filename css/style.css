@@ -363,3 +363,32 @@ textarea:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
 .acc-tx { align-items: flex-start; }
 .tx-goal { display: block; margin-top: 4px; }
 .acc-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+
+/* ---- 入力カレンダー・年間表（v21） ---- */
+.cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.cal-wd { text-align: center; font-size: .75rem; color: var(--muted); padding: 2px 0; }
+.cal-wd.sun { color: var(--expense); }
+.cal-wd.sat { color: #5d7a96; }
+.cal-day { min-height: 52px; border: 1px solid transparent; border-radius: 10px; background: var(--beige); font: inherit; color: var(--text); display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding: 4px 2px; cursor: pointer; gap: 2px; }
+.cal-day.has { background: #fff; border-color: var(--sage); box-shadow: var(--shadow); }
+.cal-day.today { outline: 2px solid var(--sage-dark); }
+.cal-day.future { opacity: .55; }
+.cal-num { font-size: .85rem; font-weight: 600; }
+.cal-mark { font-size: .68rem; color: var(--sage-dark); line-height: 1.1; }
+.cal.compact .cal-day { min-height: 44px; }
+.cal.compact .cal-mark { font-size: .8rem; }
+.ymat-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 0 -4px; }
+.ymat { border-collapse: separate; border-spacing: 0; font-size: .74rem; min-width: 100%; }
+.ymat th, .ymat td { padding: 6px 4px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--beige); }
+.ymat th { color: var(--muted); font-weight: 600; position: sticky; top: 0; background: var(--card); }
+.ymat th.now { color: var(--sage-dark); }
+.ymat .ym-name { position: sticky; left: 0; background: var(--card); text-align: left; min-width: 96px; max-width: 120px; overflow: hidden; text-overflow: ellipsis; z-index: 1; }
+.ymat .ym-name button { background: none; border: 0; font: inherit; color: var(--text); padding: 0; cursor: pointer; text-align: left; min-height: 32px; }
+.ymat .ym-sub .ym-name { padding-left: 14px; color: var(--muted); }
+.ymat td.ym-cell { min-width: 50px; cursor: pointer; }
+.ymat td.ym-gap { background: #fbf0cf; }
+.ymat td.ym-zero { color: #c9c2b4; }
+.ymat tr.ym-total td, .ymat tr.ym-total th { font-weight: 700; border-top: 2px solid var(--beige); }
+.ymat td.ym-sum { font-weight: 600; padding-left: 8px; }
+.ymat-note { font-size: .78rem; color: var(--muted); margin: 6px 0 0; }
+.bud-toggle { background: none; border: 0; font: inherit; font-size: .8rem; color: var(--sage-dark); padding: 6px 0 2px; min-height: 32px; cursor: pointer; }
