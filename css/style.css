@@ -66,7 +66,7 @@ input:focus-visible, select:focus-visible, .btn:focus-visible, .nav-item:focus-v
 /* ---- メインレイアウト: スマホ/iPad縦=下部タブ、iPad横=左サイドバー ---- */
 .shell { display: flex; flex-direction: column-reverse; min-height: 100vh; }
 .nav {
-  position: sticky; bottom: 0; display: flex; justify-content: space-around;
+  position: sticky; bottom: 0; z-index: 10; display: flex; justify-content: space-around;
   background: var(--card); border-top: 1px solid var(--line); padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
 }
 .nav-item {
@@ -380,7 +380,7 @@ textarea:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
 .ymat-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 0 -4px; }
 .ymat { border-collapse: separate; border-spacing: 0; font-size: .74rem; min-width: 100%; }
 .ymat th, .ymat td { padding: 6px 4px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--beige); }
-.ymat th { color: var(--muted); font-weight: 600; position: sticky; top: 0; background: var(--card); }
+.ymat th { color: var(--muted); font-weight: 600; background: var(--card); }
 .ymat th.now { color: var(--sage-dark); }
 .ymat .ym-name { position: sticky; left: 0; background: var(--card); text-align: left; min-width: 96px; max-width: 120px; overflow: hidden; text-overflow: ellipsis; z-index: 1; }
 .ymat .ym-name button { background: none; border: 0; font: inherit; color: var(--text); padding: 0; cursor: pointer; text-align: left; min-height: 32px; }
