@@ -129,7 +129,16 @@ export async function paintHome(body) {
 const offlineOrError = (e) => h('p', { class: e.code === 'NETWORK' ? 'muted' : 'msg' },
   e.code === 'NETWORK' ? 'オフラインのため、集計を表示できません。入力は保存でき、接続後に送信されます。' : errText(e));
 
+/** 描画に失敗しても白紙にしない（原因が分かるよう、エラー内容を表示する） */
 function renderHome(body, d, period, pendCard, note) {
+  try { renderHomeInner(body, d, period, pendCard, note); }
+  catch (e) {
+    fill(body, h('h2', {}, 'ホーム'), pendCard,
+      h('p', { class: 'msg' }, 'ホームの表示でエラーが起きました。他のタブは使えます。内容: ' + (e && e.message ? e.message : e)));
+  }
+}
+
+function renderHomeInner(body, d, period, pendCard, note) {
   const { income, expense } = d.totals;
   const { top: spentTop } = spentMaps(d.by_category);
   const tops = S.topCategories('expense');
@@ -175,10 +184,7 @@ function renderHome(body, d, period, pendCard, note) {
       h('div', { class: 'card stat' }, h('span', { class: 'muted' }, '収入'), h('strong', { class: 'income' }, yen(income))),
       h('div', { class: 'card stat' }, h('span', { class: 'muted' }, '支出'), h('strong', { class: 'expense' }, yen(expense))),
       h('div', { class: 'card stat' }, h('span', { class: 'muted' }, '収支'), h('strong', { class: income - expense >= 0 ? 'income' : 'expense' }, (income - expense < 0 ? '−' : '') + yen(Math.abs(income - expense))))),
-    d.days && h('div', { class: 'card' },
-      h('div', { class: 'row tight' }, h('h3', {}, '入力カレンダー'), h('button', { type: 'button', class: 'btn small ghost', onclick: () => goTab('history') }, 'くわしく ›')),
-      h('p', { class: 'muted small-text' }, '● は入力のある日です。日付をタップすると、その日の確認と入力ができます。'),
-      buildCalendar(period, d.days, (date) => openDay(date, () => paintHome(body)), { compact: true, todayStr: today() })),
+    homeCalendar(body, d, period),
     budgetCard,
     h('div', { class: 'grid2' },
       h('div', { class: 'card' }, h('h3', {}, '支出の内訳'),
@@ -189,6 +195,17 @@ function renderHome(body, d, period, pendCard, note) {
       h('div', { class: 'card' }, h('h3', {}, '最近の入力'),
         d.recent.length ? h('div', { class: 'tx-list' }, d.recent.map((t) => txRow(t, (x) => openDetail(x, () => paintHome(body)))))
           : h('p', { class: 'muted' }, 'まだ入力がありません。'))));
+}
+
+/** ホームの入力カレンダー。ここで何かが失敗しても、ホーム全体は表示し続ける */
+function homeCalendar(body, d, period) {
+  if (!d.days) return null;
+  try {
+    return h('div', { class: 'card' },
+      h('div', { class: 'row tight' }, h('h3', {}, '入力カレンダー'), h('button', { type: 'button', class: 'btn small ghost', onclick: () => goTab('history') }, 'くわしく ›')),
+      h('p', { class: 'muted small-text' }, '● は入力のある日です。日付をタップすると、その日の確認と入力ができます。'),
+      buildCalendar(period, d.days, (date) => openDay(date, () => paintHome(body)), { compact: true, todayStr: today() }));
+  } catch { return null; }
 }
 
 const goalPctSafe = (used, budget) => (budget > 0 ? Math.round((used / budget) * 100) : 0);
